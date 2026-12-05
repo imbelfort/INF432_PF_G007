@@ -5,7 +5,7 @@
 | Nombre completo | Registro universitario |
 |---|---|
 | ISHMAEL MEBAHIAH BELFORT AÑEZ | 219061742 |
-| MIGUEL ANGEL ARTEAGA GUZMAN | Pendiente |
+| MIGUEL ANGEL ARTEAGA GUZMAN | 218077467 |
 
 ## Rubro y alcance
 

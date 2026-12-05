@@ -3,7 +3,11 @@
 **Universidad Autónoma Gabriel René Moreno**  
 **Facultad de Ingeniería en Ciencias de la Computación y Telecomunicaciones**  
 **Proyecto final · IberiaGrid Operaciones S.A.**  
-**Grupo e integrantes:** por completar con número, nombres y registros.
+**Grupo e integrantes:** 
+| Nombre completo | Registro universitario |
+|---|---|
+| ISHMAEL MEBAHIAH BELFORT AÑEZ | 219061742 |
+| MIGUEL ANGEL ARTEAGA GUZMAN | 218077467 |
 
 ## Resumen ejecutivo
 
