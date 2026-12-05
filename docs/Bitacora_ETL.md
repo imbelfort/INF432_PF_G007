@@ -135,3 +135,14 @@ Conciliación de Plata: 213.500 = 210.424 + 0 + 3.076. Sus tablas contienen 35.0
 | Feriados · fecha duplicada | 0 | Consolidar por fecha con las reglas MIN del mapeo. |
 
 Las filas inválidas quedan disponibles para corregir la fuente y repetir la carga. El conteo de `control.filas_invalidas` es acumulado. Los duplicados quedan reflejados en `filas_deduplicadas` de la auditoría de Plata. Las 36 demandas faltantes entran a Plata por imputación con el pronóstico. Los dos campos de energía totalmente vacíos quedan preservados en Bronce.
+
+## 7. Verificación local del 5 de diciembre de 2026
+
+| Paso | Resultado observado |
+|---|---|
+| Revisión del enunciado y los scripts | El proyecto usa T-SQL y requiere SQL Server. En el equipo se detectó MySQL 8.4 activo y MySQL Workbench instalado. La revisión de servicios no encontró una instancia local de SQL Server. |
+| Perfilado directo de los CSV | Energía: 35.064 filas y 35.064 horas UTC únicas, con 36 demandas observadas vacías. Clima: 178.396 filas y 175.320 claves únicas por hora UTC y ciudad normalizada. Se identificaron 3.076 filas adicionales con clave repetida. |
+| `python sql/reconstruir.py --solo-feriados` | Se regeneró el CSV a partir del XLSX. El archivo contiene 40 registros. |
+| Entorno Python | Se creó `.venv` con Python 3.11 y se instalaron las dependencias de `mineria/requirements.txt`. `pip check` no encontró dependencias rotas y las celdas de código de los cuatro notebooks compilaron. |
+| `python sql/reconstruir.py --dos-cargas` | El intento se detuvo antes del primer lote SQL, durante la apertura de la conexión ODBC. El error `IM002` indica que el controlador indicado no estaba disponible. La sesión no tenía permisos de administrador y el comando de descarga y arranque del instalador oficial fue bloqueado por el entorno. |
+| Evidencia de SQL | Quedan pendientes la creación de `DW_IberiaGrid`, ambas cargas, las consultas OLAP y la lectura de `control.bitacora_etl`. Los conteos de la sección 5 siguen siendo referencias de conciliación. |

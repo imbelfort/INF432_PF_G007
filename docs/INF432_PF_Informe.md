@@ -107,6 +107,12 @@ El ejecutor prepara el CSV de feriados, crea la base y las vistas y llama a los 
 
 Estas son referencias para conciliar. Adjuntar las dos salidas reales de control al ejecutar la carga.
 
+### 5.1 Verificación local del 5 de diciembre de 2026
+
+Se verificaron 35.064 horas UTC únicas en el CSV de energía, con 36 demandas observadas vacías, y 178.396 filas de clima, con 175.320 claves únicas por hora UTC y ciudad normalizada. El ejecutor regeneró el CSV de feriados con 40 registros. Estas cifras proceden de los archivos y de la preparación del calendario.
+
+El equipo tenía MySQL 8.4 y Workbench. El enunciado y los scripts requieren SQL Server. El intento de reconstrucción se detuvo al abrir la conexión con el error ODBC `IM002`, antes de ejecutar los scripts. La creación de la base, los dos ciclos de control, las consultas OLAP y la validación de los modelos sobre Oro quedan pendientes de una conexión a SQL Server. El detalle del intento se registra en la [bitácora ETL](Bitacora_ETL.md).
+
 ## 6. Consultas analíticas
 
 | Consulta | Decisión | Técnica e interpretación |
