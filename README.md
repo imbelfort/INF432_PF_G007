@@ -49,6 +49,6 @@ $env:DW_SQL_SERVER = '.\SQLEXPRESS'
 ## Documentación y entrega
 
 - Consulta el [informe técnico](docs/INF432_PF_Informe.md) para la matriz de decisiones, el modelo dimensional y la metodología de minería.
-- Consulta la [bitácora ETL](docs/Bitacora_ETL.md) para las reglas de limpieza y los conteos esperados. En una base vacía, la primera carga debe dejar 35.064 horas en Oro y la segunda debe conservar ese total sin agregar duplicados.
+- Consulta la [bitácora ETL](docs/Bitacora_ETL.md) para las reglas de limpieza y la evidencia de las dos cargas en SQL Server. La primera insertó 35.064 horas en Oro y la segunda conservó ese total sin agregar duplicados.
 - El repositorio del Grupo 007 se identifica como `INF432_PF_G007`. La versión evaluable lleva la etiqueta `entrega-final`.
 - El modelo actual tiene un hecho operativo, cuatro dimensiones y tres tablas de resultados. El R4 y la rúbrica indican un mínimo de un hecho y cuatro dimensiones. El Anexo B indica de cinco a diez hechos y de doce a quince dimensiones. Queda por confirmar con el docente qué mínimo se aplica.

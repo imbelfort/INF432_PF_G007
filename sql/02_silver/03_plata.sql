@@ -80,6 +80,9 @@ BEGIN
 
     BEGIN TRY
         BEGIN TRANSACTION;
+        -- El CSV de energía puede usar CRLF. BULK INSERT con terminador LF
+        -- deja el CR al final del último campo y Bronce conserva el texto.
+        DECLARE @bordes_precio VARCHAR(2) = ' ' + CHAR(13);
         -- 1. Registrar filas inválidas de energía (fecha o precio nulo/corrupto)
         INSERT INTO control.filas_invalidas (tabla_origen, motivo_rechazo, clave_registro, contenido_crudo)
         SELECT
@@ -89,7 +92,7 @@ BEGIN
             CONCAT('time=', [time], '; load=', total_load_actual, '; price=', price_actual)
         FROM bronce.energy_raw
         WHERE TRY_CAST([time] AS DATETIMEOFFSET(0)) IS NULL
-           OR TRY_CAST(NULLIF(TRIM(price_actual), '') AS FLOAT) IS NULL;
+           OR TRY_CAST(NULLIF(TRIM(@bordes_precio FROM price_actual), '') AS FLOAT) IS NULL;
 
         SET @rechazadas = @rechazadas + @@ROWCOUNT;
 
@@ -117,14 +120,14 @@ BEGIN
                 -- Imputación documentada: si total_load_actual es NULL (36 casos), usar total_load_forecast
                 COALESCE(TRY_CAST(NULLIF(TRIM(total_load_actual), '') AS FLOAT), TRY_CAST(NULLIF(TRIM(total_load_forecast), '') AS FLOAT), 0) AS demanda_real_mw,
                 TRY_CAST(NULLIF(TRIM(price_day_ahead), '') AS FLOAT) AS precio_day_ahead_eur,
-                TRY_CAST(NULLIF(TRIM(price_actual), '') AS FLOAT) AS precio_actual_eur,
+                TRY_CAST(NULLIF(TRIM(@bordes_precio FROM price_actual), '') AS FLOAT) AS precio_actual_eur,
                 ROW_NUMBER() OVER (
                     PARTITION BY CAST(SWITCHOFFSET(TRY_CAST([time] AS DATETIMEOFFSET(0)), '+00:00') AS DATETIME2(0))
                     ORDER BY fecha_carga DESC, [time], price_actual, total_load_actual, total_load_forecast
                 ) AS rn
             FROM bronce.energy_raw
             WHERE TRY_CAST([time] AS DATETIMEOFFSET(0)) IS NOT NULL
-              AND TRY_CAST(NULLIF(TRIM(price_actual), '') AS FLOAT) IS NOT NULL
+              AND TRY_CAST(NULLIF(TRIM(@bordes_precio FROM price_actual), '') AS FLOAT) IS NOT NULL
         )
         INSERT INTO plata.energia_horaria (
             fecha_hora, gen_biomasa_mw, gen_carbon_lignito_mw, gen_gas_derivado_mw,

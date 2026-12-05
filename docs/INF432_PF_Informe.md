@@ -97,7 +97,7 @@ El hecho principal tiene una fila por hora física de operación nacional, con f
 
 El ejecutor prepara el CSV de feriados, crea la base y las vistas y llama a los procedimientos. Bronce y Plata reemplazan sus instantáneas. Oro conserva la clave operativa e inserta o actualiza por instante UTC. Mapeos, reglas y controles por ciclo se detallan en [Bitácora ETL](Bitacora_ETL.md).
 
-| Control | Cifra calculada desde archivos |
+| Control | Cifra verificada en SQL Server |
 |---|---:|
 | Filas totales de Bronce | 213.500 |
 | Filas de Plata esperadas | 210.424 |
@@ -105,13 +105,13 @@ El ejecutor prepara el CSV de feriados, crea la base y las vistas y llama a los 
 | Horas de Oro esperadas | 35.064 |
 | Demanda agregada esperada en Plata y Oro | 1.006.266.269 MWh |
 
-Estas son referencias para conciliar. Adjuntar las dos salidas reales de control al ejecutar la carga.
+Las ejecuciones 11–15 y 16–20 confirmaron las cifras. La primera carga insertó 35.064 horas en Oro y la segunda conservó el total con cero inserciones, actualizaciones y rechazos en el hecho.
 
 ### 5.1 Verificación local del 5 de diciembre de 2026
 
 Se verificaron 35.064 horas UTC únicas en el CSV de energía, con 36 demandas observadas vacías, y 178.396 filas de clima, con 175.320 claves únicas por hora UTC y ciudad normalizada. El ejecutor regeneró el CSV de feriados con 40 registros. Estas cifras proceden de los archivos y de la preparación del calendario.
 
-El equipo tenía MySQL 8.4 y Workbench. El enunciado y los scripts requieren SQL Server. El intento de reconstrucción se detuvo al abrir la conexión con el error ODBC `IM002`, antes de ejecutar los scripts. La creación de la base, los dos ciclos de control, las consultas OLAP y la validación de los modelos sobre Oro quedan pendientes de una conexión a SQL Server. El detalle del intento se registra en la [bitácora ETL](Bitacora_ETL.md).
+Tras instalar SQL Server 2022 Express se creó `DW_IberiaGrid` y se ejecutó el ETL con ODBC Driver 17. Las corridas iniciales detectaron que el retorno de carro del CSV de energía impedía convertir el precio a `FLOAT`. Se ajustó Plata para quitar ese carácter de los bordes del precio durante la conversión y se conservaron los rechazos iniciales en la auditoría. Los dos ciclos posteriores finalizaron con cero rechazos nuevos y sin diferencia de demanda entre Plata y Oro. [Bitácora ETL](Bitacora_ETL.md).
 
 ## 6. Consultas analíticas
 
@@ -123,19 +123,21 @@ El equipo tenía MySQL 8.4 y Workbench. El enunciado y los scripts requieren SQL
 | C4 | D3 | RANK por tasa de horas críticas de la franja. El P80 de toda la muestra es descriptivo para esta consulta. |
 | C5 | D2 | DENSE_RANK de precio ponderado y top diez de temperaturas. Sirve para revisar episodios de calor. |
 
-El script `06_consultas_olap.sql` produce los resultados para capturas y tablas de la entrega.
+`06_consultas_olap.sql` devolvió los cinco conjuntos esperados. C1 registró 28.697,99 MW de demanda media y 38,11 % de cobertura renovable. C2 registró 67,47 €/MWh para carbón dominante en invierno durante 1.196 horas. C3 devolvió 1.461 días. En C4, la franja Punta quedó primera con 33,25 % de horas críticas. C5 identificó el 3 de agosto de 2018 como el día más cálido del conjunto, con 29,73 °C de temperatura media.
 
 ## 7. Minería de datos
 
 ### 7.1 Prophet
 
-Prophet representa la demanda como la suma de una tendencia que puede cambiar de pendiente, una estacionalidad y efectos de calendario. La estacionalidad anual se ajusta a observaciones semanales. Los feriados se asignan al lunes de su semana para poder estimar su efecto sobre el promedio semanal. Se conservan 208 semanas completas de lunes a domingo (del 5 de enero de 2015 al 24 de diciembre de 2018), se descompone el entrenamiento con STL de período 52 y se valida Prophet con cortes temporales dentro del entrenamiento. La comparación final reserva las últimas 26 semanas y usa RMSE y MAPE. El ajuste posterior sobre toda la serie produce el pronóstico futuro con intervalo del 95 %. El cuaderno guarda ambas fases en `oro.Pronostico_Demanda`. El calendario de origen contiene feriados hasta 2018. Las semanas pronosticadas de 2019 carecen de indicadores de feriados en esta carga.
+Prophet estima la demanda semanal separando tres contribuciones. La tendencia describe el nivel que evoluciona en el tiempo y admite cambios de pendiente. La estacionalidad anual aproxima con términos de Fourier las oscilaciones que se repiten dentro de un año. Los indicadores de feriados permiten estimar un ajuste para las semanas afectadas. En el modo aditivo, estas contribuciones se expresan en MW y se suman para obtener el pronóstico (Taylor & Letham, 2018).
+
+El cuaderno lee 208 semanas completas de Oro, desde el lunes 5 de enero de 2015 hasta el lunes 24 de diciembre de 2018. Pasa las fechas como `ds` y la demanda media en MW como `y`. Los feriados se asignan al lunes de su semana para alinearlos con la variable que se pronostica. Se descompone el entrenamiento con STL de período 52 y se valida Prophet con cortes temporales dentro del entrenamiento. La comparación final reserva las últimas 26 semanas y usa RMSE y MAPE. El ajuste posterior sobre toda la serie produce el pronóstico futuro con intervalo nominal del 95 %. El cuaderno usa `fit` para ajustar, `predict` para generar estimaciones y límites, y guarda ambas fases en `oro.Pronostico_Demanda` (Meta, s. f.). El calendario de origen contiene feriados hasta 2018. Las semanas pronosticadas de 2019 carecen de indicadores de feriados en esta carga.
 
 ### 7.2 ARIMA y comparación
 
 ARIMA combina dependencia de valores pasados, diferenciación y efectos de errores anteriores. Se prueban órdenes p y q de 0 a 2 y d de 0 a 1. El menor AIC entre ajustes convergentes define el orden antes de evaluar el tramo reservado. ACF y Ljung–Box revisan si queda autocorrelación en los residuos. Ambos modelos usan los mismos lunes y se contrastan contra la demanda de 52 semanas antes. Se registra el error histórico y se ajusta sobre todo el historial para el futuro. Se elige el menor RMSE y se informa MAPE como medida complementaria. Si la referencia estacional gana, se usa como punto de partida y se mantiene la comparación de intervalos de los modelos.
 
-**Resultados preliminares.** Se reprodujeron las transformaciones principales de los archivos y se ejecutaron los cuatro cuadernos contra tablas de prueba en SQLite. Las cifras deben confirmarse con la carga real de Oro.
+**Resultados en SQL Server.** Los cuatro cuadernos se ejecutaron en orden sobre la capa Oro el 5 de diciembre de 2026. La tabla `oro.Pronostico_Demanda` contiene 156 filas, 52 por método (26 de prueba y 26 de horizonte futuro).
 
 | Modelo | RMSE de prueba (MW) | MAPE de prueba |
 |---|---:|---:|
@@ -147,11 +149,11 @@ La referencia estacional tuvo el menor error. Prophet quedó primero entre los m
 
 ### 7.3 k-means
 
-Se estandarizan demanda, precio ponderado, participación renovable, temperatura y viento. Se comparan k de 2 a 7 por Silhouette. Se interpreta cada grupo leyendo sus promedios, ya que los identificadores dependen del ajuste. La tabla `oro.Cluster_Dias` alimenta la página de perfiles para identificar qué escenarios históricos ameritan analizar coberturas. En la prueba auxiliar quedaron 1.461 días y dos grupos con Silhouette 0,261. Los grupos muestran separación moderada a baja. Conviene revisar los centroides y el costo antes de aplicar coberturas diferenciadas.
+Se estandarizan demanda, precio ponderado, participación renovable, temperatura y viento. Se comparan k de 2 a 7 por Silhouette. Se interpreta cada grupo leyendo sus promedios, ya que los identificadores dependen del ajuste. La tabla `oro.Cluster_Dias` alimenta la página de perfiles para identificar qué escenarios históricos ameritan analizar coberturas. En Oro quedaron 1.461 días repartidos en grupos de 464 y 997 días, con Silhouette 0,261. Los grupos muestran separación moderada a baja. Conviene revisar los centroides y el costo antes de aplicar coberturas diferenciadas.
 
 ### 7.4 Árbol de decisión
 
-El percentil 80 se calcula con el primer 60 % cronológico. El siguiente 15 % permite seleccionar profundidad y tamaño mínimo de hoja por precisión promedio. El último 25 % se reserva para la evaluación. Las entradas incluyen calendario, clima observado y demanda pronosticada. Se reportan ROC-AUC, precisión promedio, reporte por clase y matriz de confusión. El resultado guardado es una evaluación retrospectiva. La aplicación de alertas anticipadas requiere predicciones meteorológicas disponibles a la hora de decidir y una nueva validación con esas entradas. En la prueba auxiliar se evaluaron 8.766 horas con umbral de 68,32 €/MWh. El árbol obtuvo ROC-AUC 0,755 y precisión promedio de 0,642. Identificó 2.083 de 3.419 horas críticas, por lo que la revisión operativa debe considerar el costo de las 1.336 alertas omitidas.
+El percentil 80 se calcula con el primer 60 % cronológico. El siguiente 15 % permite seleccionar profundidad y tamaño mínimo de hoja por precisión promedio. El último 25 % se reserva para la evaluación. Las entradas incluyen calendario, clima observado y demanda pronosticada. Se reportan ROC-AUC, precisión promedio, reporte por clase y matriz de confusión. El resultado guardado es una evaluación retrospectiva. La aplicación de alertas anticipadas requiere predicciones meteorológicas disponibles a la hora de decidir y una nueva validación con esas entradas. En Oro se guardaron las predicciones de las 8.766 horas de prueba y se evaluaron con un umbral de 68,32 €/MWh. El árbol obtuvo ROC-AUC 0,755 y precisión promedio de 0,642. Identificó 2.083 de 3.419 horas críticas, por lo que la revisión operativa debe considerar el costo de las 1.336 alertas omitidas.
 
 ## 8. Power BI
 
@@ -177,23 +179,24 @@ Faltan el PBIX, la exportación de las cinco páginas y las capturas finales.
 
 ## 10. Conclusiones y estado de entrega
 
-Los archivos disponibles superan el mínimo de 5.000 horas y permiten construir una serie semanal de varios años. La comparación preliminar favorece la referencia estacional para la estimación de compra, con Prophet como apoyo para revisar el rango. Los perfiles justifican revisar coberturas y el árbol permite ordenar alertas para revisión humana. La antigüedad de los datos, la imputación de demanda y el clima limitado a cinco ciudades restringen la extrapolación de conclusiones al mercado actual.
+Los archivos disponibles superan el mínimo de 5.000 horas y permiten construir una serie semanal de varios años. La comparación en SQL Server favorece la referencia estacional para la estimación de compra, con Prophet como apoyo para revisar el rango. Los perfiles justifican revisar coberturas y el árbol permite ordenar alertas para revisión humana. La antigüedad de los datos, la imputación de demanda y el clima limitado a cinco ciudades restringen la extrapolación de conclusiones al mercado actual.
 
 El R4 y la rúbrica coinciden en el mínimo de un hecho y cuatro dimensiones. El Anexo B indica de cinco a diez hechos y de doce a quince dimensiones. El diseño incluye un hecho operativo, cuatro dimensiones y tres tablas de resultados. Queda por confirmar con el docente el criterio de cantidad.
 
-Para cerrar la entrega se requieren la evidencia de dos cargas en SQL Server y los resultados oficiales desde Oro, las figuras de análisis y capturas de Power BI, el informe de 20–30 páginas maquetado con la plantilla y exportado a DOCX/PDF, bitácora en PDF y 14–18 diapositivas en PPTX/PDF. Completar los datos del grupo, la ficha de aprobación y la publicación de la versión que se defenderá.
+La evidencia de las dos cargas quedó registrada en la bitácora y las salidas de los modelos quedaron en Oro. La puesta en marcha del informe Power BI requiere construir y validar el PBIX, capturar las cinco páginas y exportarlas. La ficha de aprobación y la publicación de la versión para defensa corresponden al grupo.
 
 ## Anexos
 
 ### A. Roles y aportes
 
-Completar nombres, registros, módulos desarrollados y porcentaje acordado por integrante. Verificar el respaldo en el historial de commits.
+El Grupo 007 registra a Ishmael Mebahiah Belfort Añez (219061742) y Miguel Angel Arteaga Guzman (218077467). El historial local disponible identifica la cuenta `imbelfort`. El reparto de módulos y porcentajes requiere confirmación de los integrantes.
 
 ### B. Declaración de uso de IA
 
-Se utilizó OpenAI Codex para contrastar el repositorio con el enunciado, revisar la lógica SQL y Python, preparar la reconstrucción y actualizar este informe, la bitácora y la guía de Power BI. El grupo debe documentar las adaptaciones adicionales y verificar las métricas y conclusiones de su ejecución.
+Se utilizó OpenAI Codex para contrastar el repositorio con el enunciado, revisar la lógica SQL y Python, ejecutar la reconstrucción, registrar controles, contrastar las métricas y preparar el informe y la presentación. La evidencia cuantitativa procede de SQL Server y de las salidas de los cuadernos.
 
 ### C. Referencias
 
 - Jhana, N. (2019). *Hourly energy demand generation and weather* [Conjunto de datos]. Kaggle. https://www.kaggle.com/datasets/nicholasjhana/energy-consumption-generation-prices-and-weather
 - Taylor, S. J., & Letham, B. (2018). Forecasting at scale. *The American Statistician, 72*(1), 37–45. https://doi.org/10.1080/00031305.2017.1380080
+- Meta. (s. f.). *Quick start*. Prophet. https://meta.github.io/prophet/docs/quick_start.html

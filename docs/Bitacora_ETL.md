@@ -106,9 +106,9 @@ Ejecutar desde la raíz con la instancia configurada según el README.
 .\.venv\Scripts\python.exe sql/reconstruir.py --dos-cargas
 ```
 
-Cada fila de procedimiento muestra estos contadores en orden: **leídas / insertadas / actualizadas / rechazadas / deduplicadas**. Ambas columnas indican expectativas derivadas del perfilado.
+Cada fila de procedimiento muestra estos contadores en orden: **leídas / insertadas / actualizadas / rechazadas / deduplicadas**. Las dos cargas verificadas en SQL Server 2022 Express confirmaron las cifras de la tabla.
 
-| Control | Carga 1 · base vacía | Carga 2 · mismos archivos |
+| Control | Carga 1 · hecho vacío | Carga 2 · mismos archivos |
 |---|---:|---:|
 | Bronce energía | 35.064 / 35.064 / 0 / 0 / 0 | 35.064 / 35.064 / 0 / 0 / 0 |
 | Bronce clima | 178.396 / 178.396 / 0 / 0 / 0 | 178.396 / 178.396 / 0 / 0 / 0 |
@@ -121,7 +121,7 @@ Cada fila de procedimiento muestra estos contadores en orden: **leídas / insert
 
 Conciliación de Plata: 213.500 = 210.424 + 0 + 3.076. Sus tablas contienen 35.064 filas de energía, 175.320 de clima y 40 de feriados. Los contadores del procedimiento Oro corresponden al hecho operativo. La diferencia de demanda se verifica restando las dos sumas que devuelve `07_control_etl.sql` y debe ser cero.
 
-**Evidencia pendiente de SQL Server.** Adjuntar la salida completa y registrar los cinco `id_ejecucion` de cada corrida, su fecha, el estado y cualquier diferencia observada. Las cifras de este documento se obtuvieron del perfilado y del comportamiento previsto de los scripts.
+La auditoría de las dos cargas y el diagnóstico de las corridas iniciales figuran en la sección 8.
 
 ## 6. Rechazos, deduplicación y decisiones
 
@@ -145,4 +145,31 @@ Las filas inválidas quedan disponibles para corregir la fuente y repetir la car
 | `python sql/reconstruir.py --solo-feriados` | Se regeneró el CSV a partir del XLSX. El archivo contiene 40 registros. |
 | Entorno Python | Se creó `.venv` con Python 3.11 y se instalaron las dependencias de `mineria/requirements.txt`. `pip check` no encontró dependencias rotas y las celdas de código de los cuatro notebooks compilaron. |
 | `python sql/reconstruir.py --dos-cargas` | El intento se detuvo antes del primer lote SQL, durante la apertura de la conexión ODBC. El error `IM002` indica que el controlador indicado no estaba disponible. La sesión no tenía permisos de administrador y el comando de descarga y arranque del instalador oficial fue bloqueado por el entorno. |
-| Evidencia de SQL | Quedan pendientes la creación de `DW_IberiaGrid`, ambas cargas, las consultas OLAP y la lectura de `control.bitacora_etl`. Los conteos de la sección 5 siguen siendo referencias de conciliación. |
+| Estado al cierre de la verificación inicial | La creación de la base y las cargas se retomaron al instalar SQL Server. Véase la sección 8. |
+
+## 8. Ejecución en SQL Server · 5 de diciembre de 2026
+
+Se conectó a `SQLEXPRESS` con autenticación de Windows, protocolo local y ODBC Driver 17. El ejecutor creó `DW_IberiaGrid` y sus cuatro esquemas. Las corridas iniciales (IDs 1–10) cargaron Bronce, pero Plata rechazó 35.064 filas de energía por ciclo. `BULK INSERT` usaba LF como terminador y dejó el retorno de carro (`CHAR(13)`) del CSV CRLF al final del precio. El valor `70.67` con ese carácter no se convertía a `FLOAT`. Se corrigió Plata para recortar espacios y retornos de carro en los bordes del precio antes de validarlo y convertirlo, conservando el texto crudo en Bronce. Los 70.128 rechazos iniciales se conservaron como historial en `control.filas_invalidas`.
+
+Se repitió la secuencia completa dos veces. Todos los procedimientos de estas corridas terminaron con estado `EXITO` y cero rechazos nuevos. Los contadores constan en la sección 5.
+
+| Carga | ID | Procedimiento | Inicio–fin, hora local |
+|---|---:|---|---|
+| 1 | 11 | `bronce.sp_cargar_bronce_energia` | 16:08:30.896–16:08:31.403 |
+| 1 | 12 | `bronce.sp_cargar_bronce_clima` | 16:08:31.428–16:08:33.747 |
+| 1 | 13 | `bronce.sp_cargar_bronce_feriados` | 16:08:33.747–16:08:33.764 |
+| 1 | 14 | `plata.sp_procesar_plata` | 16:08:34.846–16:08:42.178 |
+| 1 | 15 | `oro.sp_cargar_oro` | 16:08:42.934–16:08:51.484 |
+| 2 | 16 | `bronce.sp_cargar_bronce_energia` | 16:08:51.497–16:08:52.353 |
+| 2 | 17 | `bronce.sp_cargar_bronce_clima` | 16:08:52.355–16:08:54.518 |
+| 2 | 18 | `bronce.sp_cargar_bronce_feriados` | 16:08:54.526–16:08:54.531 |
+| 2 | 19 | `plata.sp_procesar_plata` | 16:08:54.532–16:09:01.558 |
+| 2 | 20 | `oro.sp_cargar_oro` | 16:09:01.561–16:09:10.194 |
+
+`07_control_etl.sql` confirmó 35.064 horas en Oro, 208 semanas completas y 1.006.266.269 MWh tanto en Plata como en Oro (diferencia de 0 MWh). `06_consultas_olap.sql` devolvió cinco resultados con 21, 39, 1.461, 3 y 10 filas, respectivamente.
+
+Los cuatro notebooks se ejecutaron en orden con conexión directa a Oro. Se verificaron 156 filas en `oro.Pronostico_Demanda` (52 por método, 26 de prueba y 26 de futuro), 1.461 en `oro.Cluster_Dias` y 8.766 en `oro.Alerta_Precio_Critico`. Las métricas y los resultados analíticos están en el [informe técnico](INF432_PF_Informe.md).
+
+## 9. Preparación de la documentación de defensa
+
+Se reutilizaron los controles de las ejecuciones 11–20 y las salidas de los cuatro notebooks para completar el informe técnico y las 18 láminas de defensa. Se usaron consultas de solo lectura sobre Oro para graficar la comparación semanal y los perfiles diarios. No se volvieron a cargar las capas ni se reemplazaron resultados de minería durante esta preparación.
